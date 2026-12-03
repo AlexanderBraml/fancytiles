@@ -10,6 +10,16 @@ const { DragSession } = require('./drag-session');
 const { GridEditor } = require('./grid-editor');
 const { LayoutIO } = require('./io-utils');
 const { LayoutNode } = require('./node_tree');
+const { getUsableScreenArea, snapToRect } = require('./window-utils');
+
+// Keyboard shortcuts that snap the focused window to the layout region at
+// one of nine positions of the screen (a 3x3 grid, shaped like the keys
+// W E R / S D F / X C V). Each entry is [setting key, column, row].
+const PositionHotkeys = [
+    ['snapTopLeft', 0, 0], ['snapTop', 1, 0], ['snapTopRight', 2, 0],
+    ['snapLeft', 0, 1], ['snapCenter', 1, 1], ['snapRight', 2, 1],
+    ['snapBottomLeft', 0, 2], ['snapBottom', 1, 2], ['snapBottomRight', 2, 2],
+];
 
 // a hardcoded layout for 2x2 layout as default
 const LayoutOf2x2 = new LayoutNode(0, [
@@ -53,6 +63,47 @@ const LayoutOf2x3 = new LayoutNode(0, [
         new LayoutNode(-1 / 3), new LayoutNode(-2 / 3), new LayoutNode(0)
     ])
 ]);
+
+// Top edges closer than this fraction of the layout height count as the same
+// row, so hand-drawn dividers that are a few pixels apart line up.
+const RowTolerance = 0.05;
+
+// Find the region in the given row and column of a layout, counted from the
+// upper left corner. Rows start at each distinct top edge of the regions;
+// a row contains every region crossing that edge, ordered left to right.
+// A layout with only one row is mapped to the middle key row instead.
+// Returns null if the layout has no such cell.
+function regionAtGridCell(regions, col, row) {
+    if (regions.length === 0) return null;
+
+    const layoutTop = Math.min(...regions.map(r => r.rect.y));
+    const layoutBottom = Math.max(...regions.map(r => r.rect.y + r.rect.height));
+    const tolerance = (layoutBottom - layoutTop) * RowTolerance;
+
+    // group nearly equal top edges; each row starts at the lowest edge of
+    // its group so every region of the group crosses it
+    const rowTops = [];
+    for (const y of regions.map(r => r.rect.y).sort((a, b) => a - b)) {
+        const last = rowTops.length - 1;
+        if (last >= 0 && y - rowTops[last].first <= tolerance) {
+            rowTops[last].top = y;
+        } else {
+            rowTops.push({ first: y, top: y });
+        }
+    }
+    // a layout with a single row (only columns) sits on the middle key row
+    if (rowTops.length === 1) {
+        if (row !== 1) return null;
+        row = 0;
+    }
+    if (row >= rowTops.length) return null;
+
+    const top = rowTops[row].top;
+    const regionsInRow = regions
+        .filter(r => r.rect.y <= top && top < r.rect.y + r.rect.height)
+        .sort((a, b) => a.rect.x - b.rect.x);
+    return regionsInRow[col] || null;
+}
 
 function getFocusedDisplay() {
     let focusWindow = global.display.focus_window;
@@ -110,12 +161,18 @@ class Application {
         this.#settings = new Settings.ExtensionSettings(this, uuid);
         this.#settings.bindProperty(Settings.BindingDirection.IN, 'hotkey', 'hotkey', this.#enableHotkey);
 
+        for (const [key] of PositionHotkeys) {
+            this.#settings.bindProperty(Settings.BindingDirection.IN, key, key, this.#enableRegionHotkeys.bind(this));
+        }
+
         this.#loadThemeColors();
         this.#enableHotkey();
+        this.#enableRegionHotkeys();
     }
 
     destroy() {
         this.#disableHotkey();
+        this.#disableRegionHotkeys();
         this.#signals.disconnectAllSignals();
         this.#signals = null;
 
@@ -183,6 +240,49 @@ class Application {
     #enableHotkey() {
         this.#disableHotkey();
         Main.keybindingManager.addHotKey('fancytiles', this.#settings.settingsData.hotkey.value, this.#toggleEditor.bind(this));
+    }
+
+    #disableRegionHotkeys() {
+        for (const [key] of PositionHotkeys) {
+            Main.keybindingManager.removeHotKey(`fancytiles-${key}`);
+        }
+    }
+
+    #enableRegionHotkeys() {
+        this.#disableRegionHotkeys();
+        const s = this.#settings.settingsData;
+        for (const [key, col, row] of PositionHotkeys) {
+            const setting = s[key];
+            if (!setting || !setting.value) continue;
+            Main.keybindingManager.addHotKey(
+                `fancytiles-${key}`,
+                setting.value,
+                () => this.#snapFocusedWindowToPosition(col, row));
+        }
+    }
+
+    // Snap the focused window to the region in the given row and column of
+    // its monitor's layout, counted from the upper left corner. Rows are the
+    // distinct top edges of the regions; a region spanning several rows
+    // belongs to each of them. Shortcuts beyond the layout's grid do nothing.
+    #snapFocusedWindowToPosition(col, row) {
+        // the editor mutates the layout tree; don't interfere with it
+        if (this.#gridEditor) return;
+
+        const window = global.display.focus_window;
+        if (!window || window.window_type !== Meta.WindowType.NORMAL) return;
+
+        const displayIdx = window.get_monitor();
+        const workArea = getUsableScreenArea(displayIdx);
+        if (!workArea) return;
+
+        const layout = this.#readOrCreateLayoutForDisplay(displayIdx);
+        layout.calculateRects(workArea.x, workArea.y, workArea.width, workArea.height);
+
+        const region = regionAtGridCell(layout.findAllNodes(n => n.isLeaf()), col, row);
+        if (!region) return;
+
+        snapToRect(window, region.snapRect());
     }
 
     #saveLayouts() {

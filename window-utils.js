@@ -1,6 +1,7 @@
 // utility functions for windows
 
 const Main = imports.ui.main;
+const Meta = imports.gi.Meta;
 const Panel = imports.ui.panel;
 
 // get the screen area excluding the panels
@@ -48,6 +49,11 @@ function snapToRect(metaWindow, rect) {
     if (!metaWindow || !rect) {
         global.logError('No metaWindow or rect');
         return;
+    }
+
+    // a maximized window ignores move/resize requests
+    if (metaWindow.get_maximized()) {
+        metaWindow.unmaximize(Meta.MaximizeFlags.BOTH);
     }
 
     let clientRect = metaWindow.get_frame_rect();

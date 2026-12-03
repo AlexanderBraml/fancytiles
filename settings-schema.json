@@ -67,5 +67,54 @@
     "min": 5,
     "max": 150,
     "step": 5
+  },
+  "positionHotkeysHeader": {
+    "type": "header",
+    "description": "Keyboard shortcuts to snap the focused window to a region by row and column of the layout, counted from the upper left"
+  },
+  "snapTopLeft": {
+    "type": "keybinding",
+    "default": "<Shift><Super>w::<Shift><Super>u",
+    "description": "Snap to top left"
+  },
+  "snapTop": {
+    "type": "keybinding",
+    "default": "<Shift><Super>e::<Shift><Super>i",
+    "description": "Snap to top"
+  },
+  "snapTopRight": {
+    "type": "keybinding",
+    "default": "<Shift><Super>r::<Shift><Super>o",
+    "description": "Snap to top right"
+  },
+  "snapLeft": {
+    "type": "keybinding",
+    "default": "<Shift><Super>s::<Shift><Super>j",
+    "description": "Snap to left"
+  },
+  "snapCenter": {
+    "type": "keybinding",
+    "default": "<Shift><Super>d::<Shift><Super>k",
+    "description": "Snap to center"
+  },
+  "snapRight": {
+    "type": "keybinding",
+    "default": "<Shift><Super>f::<Shift><Super>l",
+    "description": "Snap to right"
+  },
+  "snapBottomLeft": {
+    "type": "keybinding",
+    "default": "<Shift><Super>x::<Shift><Super>m",
+    "description": "Snap to bottom left"
+  },
+  "snapBottom": {
+    "type": "keybinding",
+    "default": "<Shift><Super>c::<Shift><Super>comma",
+    "description": "Snap to bottom"
+  },
+  "snapBottomRight": {
+    "type": "keybinding",
+    "default": "<Shift><Super>v::<Shift><Super>period",
+    "description": "Snap to bottom right"
   }
 }
