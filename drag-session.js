@@ -31,6 +31,7 @@ class DragSession {
     #restarts = 0;
     #pendingRestartId = 0;
     #activationPollerId = 0;
+    #detachIdleId = 0;
 
     /**
      * @param {Meta.Window} params.window     window being dragged
@@ -51,6 +52,21 @@ class DragSession {
         }
 
         this.#startActivationPoller();
+
+        // Muffin's special handling for dragging maximized windows (stay
+        // maximized, follow the monitor under the pointer, unmaximize after
+        // a shake threshold) flaps between states when crossing a shared
+        // monitor edge, e.g. with vertically stacked monitors. Take the
+        // window out of that path by restoring it right away. Deferred so
+        // that the application has stored this session before the grab
+        // ends and our regular restart logic takes over.
+        if (options.unmaximizeOnDrag && window.get_maximized()) {
+            this.#detachIdleId = GLib.idle_add(GLib.PRIORITY_HIGH_IDLE, () => {
+                this.#detachIdleId = 0;
+                this.#detachFromMaximized();
+                return GLib.SOURCE_REMOVE;
+            });
+        }
     }
 
     // A grab-begin fired while we're alive — that's our own restart landing.
@@ -79,6 +95,10 @@ class DragSession {
             GLib.source_remove(this.#pendingRestartId);
             this.#pendingRestartId = 0;
         }
+        if (this.#detachIdleId) {
+            GLib.source_remove(this.#detachIdleId);
+            this.#detachIdleId = 0;
+        }
         this.#stopActivationPoller();
 
         for (const snapper of this.#snappers) {
@@ -104,6 +124,30 @@ class DragSession {
             o.activateWithNonPrimaryButton,
             o.autoStartSnapping,
         );
+    }
+
+    // Restore a maximized window under the pointer, keeping the grip point,
+    // then end Muffin's grab: grab-op-end -> tryRestart() re-issues a plain
+    // MOVING grab anchored at the restored geometry.
+    #detachFromMaximized() {
+        const window = this.#window;
+        if (!window || !window.get_maximized()) return;
+
+        const [px, py, state] = global.get_pointer();
+        if (!(state & Clutter.ModifierType.BUTTON1_MASK)) return;
+
+        const max = window.get_frame_rect();
+        const fx = max.width > 0 ? (px - max.x) / max.width : 0.5;
+        const dy = py - max.y;
+
+        window.unmaximize(Meta.MaximizeFlags.BOTH);
+
+        const r = window.get_frame_rect();
+        const gripX = Math.min(Math.max(Math.round(fx * r.width), 0), r.width);
+        const gripY = Math.min(Math.max(dy, 0), r.height);
+        window.move_frame(true, px - gripX, py - gripY);
+
+        global.display.end_grab_op(global.get_current_time());
     }
 
     #scheduleRestart(anchorX, anchorY) {

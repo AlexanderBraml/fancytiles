@@ -29,6 +29,12 @@
     "tooltip": "When enabled, snapping activates immediately when a window drag begins. You can still toggle it off with the modifier key or secondary mouse button.",
     "default": false
   },
+  "unmaximizeOnDrag": {
+    "type": "switch",
+    "description": "Restore maximized windows as soon as they are dragged",
+    "tooltip": "Avoids windows flickering between maximized, tiled and floating when dragging a maximized window between monitors",
+    "default": true
+  },
   "enableMultiSnappingModifiers": {
     "type": "combobox",
     "description": "Key modifier to enable merging additional regions",
