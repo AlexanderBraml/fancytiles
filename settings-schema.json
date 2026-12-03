@@ -116,5 +116,34 @@
     "type": "keybinding",
     "default": "<Shift><Super>v::<Shift><Super>period",
     "description": "Snap to bottom right"
+  },
+  "layoutHotkeysHeader": {
+    "type": "header",
+    "description": "Keyboard shortcuts to switch the layout of the current monitor to a saved preset"
+  },
+  "switchToLayout1": {
+    "type": "keybinding",
+    "default": "<Shift><Super>q",
+    "description": "Switch to preset 1"
+  },
+  "switchToLayout2": {
+    "type": "keybinding",
+    "default": "<Shift><Super>a",
+    "description": "Switch to preset 2"
+  },
+  "switchToLayout3": {
+    "type": "keybinding",
+    "default": "<Shift><Super>z",
+    "description": "Switch to preset 3"
+  },
+  "switchToLayout4": {
+    "type": "keybinding",
+    "default": "<Shift><Super>t",
+    "description": "Switch to preset 4"
+  },
+  "switchToLayout5": {
+    "type": "keybinding",
+    "default": "<Shift><Super>g",
+    "description": "Switch to preset 5"
   }
 }

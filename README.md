@@ -36,6 +36,8 @@ X C V     M , .     bottom
 
 For example, in a 2x2 layout `W` `E` / `S` `D` pick the four regions and the other keys do nothing. A layout with a single row of columns uses the middle key row, starting at `S` (or `J`). A region spanning several rows (or columns) can be reached from each of them. The shortcuts can be changed in the settings.
 
+To switch the layout of the current monitor without opening the editor, press `<SUPER><SHIFT>Q`, `A`, `Z`, `T` or `G` for preset 1 to 5, numbered as in the editor (1 to 4 are your saved presets, 5 is the built-in 2x2 grid). The new layout is shown briefly and saved for that monitor. The shortcuts can be changed in the settings.
+
 By default, a maximized window is restored as soon as you start dragging it. This avoids the window flickering between maximized, tiled and floating when you drag it between monitors. You can turn this off in the settings.
 
 If you want to make the snapping region even larger you can hold the `<ALT>` key and hover over adjacent regions to merge them all into a single large snapping region.

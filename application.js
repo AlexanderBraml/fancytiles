@@ -1,16 +1,28 @@
 const Clutter = imports.gi.Clutter;
+const GLib = imports.gi.GLib;
 const Main = imports.ui.main;
 const Meta = imports.gi.Meta;
 const Settings = imports.ui.settings;
 const SignalManager = imports.misc.signalManager;
 const St = imports.gi.St;
 
-const { DefaultColors } = require('./drawing');
+const { DefaultColors, drawLayout } = require('./drawing');
 const { DragSession } = require('./drag-session');
 const { GridEditor } = require('./grid-editor');
 const { LayoutIO } = require('./io-utils');
 const { LayoutNode } = require('./node_tree');
 const { getUsableScreenArea, snapToRect } = require('./window-utils');
+
+// Keyboard shortcuts that switch the layout of the focused window's monitor
+// to one of the presets (0-3 user presets, 4-7 built-in ones, numbered as
+// in the editor). Each entry is [setting key, preset index].
+const LayoutHotkeys = [
+    ['switchToLayout1', 0], ['switchToLayout2', 1], ['switchToLayout3', 2],
+    ['switchToLayout4', 3], ['switchToLayout5', 4],
+];
+
+// how long the new layout is shown after switching, in milliseconds
+const LayoutPreviewDuration = 600;
 
 // Keyboard shortcuts that snap the focused window to the layout region at
 // one of nine positions of the screen (a 3x3 grid, shaped like the keys
@@ -154,6 +166,10 @@ class Application {
 
     #colors = DefaultColors;
 
+    // short-lived overlay showing a layout after switching to it
+    #layoutPreview = null;
+    #layoutPreviewTimeoutId = 0;
+
     constructor(uuid) {
         this.#layoutIO = new LayoutIO(uuid);
         this.#connectWindowGrabs();
@@ -161,7 +177,7 @@ class Application {
         this.#settings = new Settings.ExtensionSettings(this, uuid);
         this.#settings.bindProperty(Settings.BindingDirection.IN, 'hotkey', 'hotkey', this.#enableHotkey);
 
-        for (const [key] of PositionHotkeys) {
+        for (const [key] of [...PositionHotkeys, ...LayoutHotkeys]) {
             this.#settings.bindProperty(Settings.BindingDirection.IN, key, key, this.#enableRegionHotkeys.bind(this));
         }
 
@@ -173,6 +189,7 @@ class Application {
     destroy() {
         this.#disableHotkey();
         this.#disableRegionHotkeys();
+        this.#hideLayoutPreview();
         this.#signals.disconnectAllSignals();
         this.#signals = null;
 
@@ -243,7 +260,7 @@ class Application {
     }
 
     #disableRegionHotkeys() {
-        for (const [key] of PositionHotkeys) {
+        for (const [key] of [...PositionHotkeys, ...LayoutHotkeys]) {
             Main.keybindingManager.removeHotKey(`fancytiles-${key}`);
         }
     }
@@ -258,6 +275,83 @@ class Application {
                 `fancytiles-${key}`,
                 setting.value,
                 () => this.#snapFocusedWindowToPosition(col, row));
+        }
+        for (const [key, presetIdx] of LayoutHotkeys) {
+            const setting = s[key];
+            if (!setting || !setting.value) continue;
+            Main.keybindingManager.addHotKey(
+                `fancytiles-${key}`,
+                setting.value,
+                () => this.#switchLayout(presetIdx));
+        }
+    }
+
+    // The monitor to act on: the focused window's, otherwise the pointer's.
+    #activeDisplay() {
+        const window = global.display.focus_window;
+        if (window && window.window_type === Meta.WindowType.NORMAL) {
+            return window.get_monitor();
+        }
+        return global.display.get_current_monitor();
+    }
+
+    // Replace the layout of the active monitor with a user preset, save it,
+    // and briefly show the new layout.
+    #switchLayout(presetIdx) {
+        // the editor owns the layout tree while open
+        if (this.#gridEditor) return;
+
+        const displayIdx = this.#activeDisplay();
+        const workArea = getUsableScreenArea(displayIdx);
+        if (!workArea) return;
+
+        if (!this.#presets || this.#presets.length === 0) {
+            this.#loadPresets();
+        }
+        const preset = this.#presets[presetIdx];
+        if (!preset) return;
+
+        // same as loading a preset in the editor: keep the current margins
+        const layout = this.#readOrCreateLayoutForDisplay(displayIdx);
+        const currentMargin = layout.isLeaf() ? 0 : layout.children[0].margin;
+        layout.revert(preset.clone());
+        layout.forSelfAndDescendants((node) => node.margin = currentMargin);
+        layout.calculateRects(workArea.x, workArea.y, workArea.width, workArea.height);
+
+        this.#layoutIO.saveLayoutForDisplay(displayIdx, layout);
+        this.#showLayoutPreview(workArea, layout);
+    }
+
+    #showLayoutPreview(workArea, layout) {
+        this.#hideLayoutPreview();
+
+        const area = new St.DrawingArea({ reactive: false, can_focus: false });
+        area.set_position(workArea.x, workArea.y);
+        area.set_size(workArea.width, workArea.height);
+        area.connect('repaint', (a) => {
+            const cr = a.get_context();
+            drawLayout(cr, layout, workArea, this.#colors);
+            cr.$dispose();
+        });
+        Main.uiGroup.add_actor(area);
+        this.#layoutPreview = area;
+
+        this.#layoutPreviewTimeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, LayoutPreviewDuration, () => {
+            this.#layoutPreviewTimeoutId = 0;
+            this.#hideLayoutPreview();
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    #hideLayoutPreview() {
+        if (this.#layoutPreviewTimeoutId) {
+            GLib.source_remove(this.#layoutPreviewTimeoutId);
+            this.#layoutPreviewTimeoutId = 0;
+        }
+        if (this.#layoutPreview) {
+            Main.uiGroup.remove_actor(this.#layoutPreview);
+            this.#layoutPreview.destroy();
+            this.#layoutPreview = null;
         }
     }
 
